@@ -113,17 +113,18 @@ C.FULL_XP_SHARE = 40
 -- the minimum, so the graded band between them has somewhere to live.
 C.SUGGEST_LOW = 36.5
 
--- Every cue below ships with the addon. A default that lives in someone else's
--- folder is a default that can be uninstalled out from under you, which is the
--- one thing the sound that says the kill is yours must not do.
-C.DEFAULT_SOUND_FILE = [[Interface\AddOns\TagTeam\Media\LevelUp-8bit-1.ogg]]
--- The cue you hear most often, and so the one that can least afford to go
--- missing.
+-- WeakAuras' bundled "Brass" sound. Referenced where it sits rather than copied
+-- in: it's WA's asset, not Blizzard's, so it isn't in SOUNDKIT and can't be
+-- played by id. PlaySoundFile reports whether it actually played, so if WA is
+-- ever uninstalled we fall back to a built-in instead of going silent.
+C.DEFAULT_SOUND_FILE = [[Interface\AddOns\WeakAuras\Media\Sounds\Brass.mp3]]
+-- Shipped with the addon rather than borrowed from WeakAuras: the cue you hear
+-- most often is the one that must not be able to go missing.
 C.DEFAULT_MISS_FILE  = [[Interface\AddOns\TagTeam\Media\meepmerp.ogg]]
 -- The near miss, between the fanfare and the error beep and sounding like
 -- neither: a kill that fell short of the threshold but cleared the minimum paid
 -- most of its XP, so scolding it with the miss beep overstates what happened.
-C.DEFAULT_SHORT_FILE = [[Interface\AddOns\TagTeam\Media\BellDing.ogg]]
+C.DEFAULT_SHORT_FILE = [[Interface\AddOns\WeakAuras\Media\Sounds\Glass.mp3]]
 -- Superseded defaults, all of them kept: someone who skipped a release is still
 -- sitting on the one before it. Same rule as LEGACY_THRESHOLDS.
 C.LEGACY_MISS_FILES = {
@@ -135,16 +136,20 @@ C.LEGACY_MISS_FILES = {
     [ [[Interface\AddOns\TagTeam\meepmerp.mp3]] ]                 = true,
 }
 
--- What these two cues defaulted to before the addon carried its own audio. Same
--- rule as LEGACY_MISS_FILES: nothing rewrote saved settings, so anyone from
--- before the change is still pinned to a path in another addon's folder, and
--- hears nothing at all without it installed. The strings stay for as long as
--- someone might still be carrying one.
-C.LEGACY_SOUND_FILES = {
-    [ [[Interface\AddOns\WeakAuras\Media\Sounds\Brass.mp3]] ] = true,
-}
-C.LEGACY_SHORT_FILES = {
-    [ [[Interface\AddOns\WeakAuras\Media\Sounds\Glass.mp3]] ] = true,
+-- The licensed audio 1.0.0 shipped and 1.0.1 withdrew. These files are gone from
+-- Media\, so any cue still pointing at one is pointing at nothing - and unlike
+-- the WeakAuras paths above, no reinstall brings them back. Anyone who took a
+-- 1.0.0 default, or picked one of these out of the sound list, is swept back to
+-- the cue's own default rather than left on a dead path.
+C.REMOVED_SOUND_FILES = {
+    [ [[Interface\AddOns\TagTeam\Media\BellDing.ogg]] ]             = true,
+    [ [[Interface\AddOns\TagTeam\Media\BeepHardSharp.ogg]] ]        = true,
+    [ [[Interface\AddOns\TagTeam\Media\ErrorChord.ogg]] ]           = true,
+    [ [[Interface\AddOns\TagTeam\Media\FastPercussiveClick1.ogg]] ] = true,
+    [ [[Interface\AddOns\TagTeam\Media\FastPercussiveClick2.ogg]] ] = true,
+    [ [[Interface\AddOns\TagTeam\Media\JumpscareChord.ogg]] ]       = true,
+    [ [[Interface\AddOns\TagTeam\Media\LevelUp-8bit-1.ogg]] ]       = true,
+    [ [[Interface\AddOns\TagTeam\Media\LevelUp-8bit-2.ogg]] ]       = true,
 }
 
 -- The quest-progress cue briefly defaulted to these. They resolve to the
@@ -2718,10 +2723,9 @@ end
 -- our own sounds and the game's, which is a shorter list and not a broken one.
 --
 -- READ ONLY, and that is a licensing decision rather than an oversight. The
--- files under Media\ are not ours to hand out - see LICENSE, the BOOM Library
--- terms in particular. Registering them would publish them into a table any
--- other addon can play from, which is the "reused separately" those terms rule
--- out. The list comes in; nothing goes back.
+-- files under Media\ are not ours to hand out - see LICENSE. Registering them
+-- would publish them into a table any other addon can play from, which is a
+-- wider grant than we hold. The list comes in; nothing goes back.
 --
 -- Guarded member by member like every other optional API. The library is
 -- embedded so it is normally there - but LibStub hands back the NEWEST copy
@@ -2737,30 +2741,14 @@ end
 -- reason above, so this table is the only place they have names at all - which
 -- is why it lives here rather than in the window: the picker offers them, and
 -- Cues.Describe reads the same names back for the row under it. A cue showing
--- "BellDing.ogg" beside a dropdown that called it "TagTeam Bell Ding" would be
+-- "meepmerp.ogg" beside a dropdown that called it "TagTeam Meep Merp" would be
 -- two names for one sound.
 --
 -- Sorted by name. The picker files a long list into lettered submenus and puts
 -- this one through the same machinery.
 C.SHIPPED_SOUNDS = {
-    { name = "TagTeam Bell Ding",
-      path = [[Interface\AddOns\TagTeam\Media\BellDing.ogg]] },
-    { name = "TagTeam Click 1",
-      path = [[Interface\AddOns\TagTeam\Media\FastPercussiveClick1.ogg]] },
-    { name = "TagTeam Click 2",
-      path = [[Interface\AddOns\TagTeam\Media\FastPercussiveClick2.ogg]] },
-    { name = "TagTeam Error Chord",
-      path = [[Interface\AddOns\TagTeam\Media\ErrorChord.ogg]] },
-    { name = "TagTeam Jumpscare",
-      path = [[Interface\AddOns\TagTeam\Media\JumpscareChord.ogg]] },
-    { name = "TagTeam Level Up 1",
-      path = [[Interface\AddOns\TagTeam\Media\LevelUp-8bit-1.ogg]] },
-    { name = "TagTeam Level Up 2",
-      path = [[Interface\AddOns\TagTeam\Media\LevelUp-8bit-2.ogg]] },
     { name = "TagTeam Meep Merp",
       path = [[Interface\AddOns\TagTeam\Media\meepmerp.ogg]] },
-    { name = "TagTeam Sharp Beep",
-      path = [[Interface\AddOns\TagTeam\Media\BeepHardSharp.ogg]] },
 }
 
 -- Every sound the library knows, as { name =, path = }, in the order it lists
@@ -2811,7 +2799,7 @@ end
 --
 -- A path is shown as the name the shared media library gives it, and failing
 -- that as its file name alone. The full one is
--- Interface\AddOns\TagTeam\Media\LevelUp-8bit-1.ogg, which in a list of seven
+-- Interface\AddOns\WeakAuras\Media\Sounds\Brass.mp3, which in a list of seven
 -- tells you nothing the last twelve characters do not.
 -- Is this path one the cue ships with? `files` is a single path on the three
 -- pull cues and a candidate list on the four progress ones, so both shapes are
@@ -6273,12 +6261,17 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         if db.missFile  == nil then db.missFile  = C.DEFAULT_MISS_FILE end
         if db.shortFile == nil then db.shortFile = C.DEFAULT_SHORT_FILE end
         -- Saved settings pin the old default, so move anyone still on it.
-        if C.LEGACY_SOUND_FILES[db.soundFile] then db.soundFile = C.DEFAULT_SOUND_FILE end
-        if C.LEGACY_SHORT_FILES[db.shortFile] then db.shortFile = C.DEFAULT_SHORT_FILE end
         if C.LEGACY_MISS_FILES[db.missFile] then db.missFile = C.DEFAULT_MISS_FILE end
         -- mistagFile defaults to the same file, so it inherits the same stale
         -- paths and needs the same sweep.
         if C.LEGACY_MISS_FILES[db.mistagFile] then db.mistagFile = C.DEFAULT_MISS_FILE end
+        -- The withdrawn 1.0.0 audio. Any of the four file cues could be sitting
+        -- on one of these, whether as that release's default or as a pick from
+        -- the sound list, so all four are swept back to their own default.
+        if C.REMOVED_SOUND_FILES[db.soundFile]  then db.soundFile  = C.DEFAULT_SOUND_FILE end
+        if C.REMOVED_SOUND_FILES[db.shortFile]  then db.shortFile  = C.DEFAULT_SHORT_FILE end
+        if C.REMOVED_SOUND_FILES[db.missFile]   then db.missFile   = C.DEFAULT_MISS_FILE end
+        if C.REMOVED_SOUND_FILES[db.mistagFile] then db.mistagFile = C.DEFAULT_MISS_FILE end
         -- The quest-progress path that briefly shipped as this cue's default.
         -- Cleared rather than replaced: it has no file any more, and `nil` is
         -- what sends it back to the id. See C.QUEST_UPDATE_CUE.

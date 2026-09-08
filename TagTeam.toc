@@ -6,7 +6,7 @@
 #@debug@
 # Keep this literal synchronized with the release tag, it's used when running
 # straight from the repo rather than a packaged build.
-## Version: 1.0.0
+## Version: 1.0.1
 #@end-debug@
 ## SavedVariables: TagTeamDB
 ## X-Category: Leveling

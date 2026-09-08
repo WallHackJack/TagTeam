@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.1 — the bundled sounds are withdrawn
+
+1.0.0 shipped eight sound effects from a commercial library under the belief
+that a licence covering games and interactive media covered a free WoW addon
+too. The library's licensor has since said it does not. The files are removed.
+
+- **Removed:** the eight bundled sounds — Bell Ding, Sharp Beep, Error Chord,
+  Click 1, Click 2, Jumpscare, Level Up 1 and Level Up 2. **Meep Merp stays**,
+  and is the only sound TagTeam now carries.
+
+- **Changed:** the two cues those sounds had become the default for are back on
+  the paths they used before 1.0.0 — **Kill Ready** to WeakAuras' Brass and
+  **Acceptable Kill** to its Glass. As before, a cue whose file is missing falls
+  through to a built-in rather than going silent.
+
+- **Fixed:** **your saved cues are moved for you.** Any cue pointing at one of
+  the withdrawn files — whether it was that release's default or something you
+  picked off the list — is swept back to that cue's own default on load, so
+  nothing is left aimed at a file that is no longer there.
+
+- **Unchanged:** the sound **picker** itself. Every sound your other addons
+  share through LibSharedMedia is still on the list, and it is a much longer
+  list than the one that just got shorter.
+
+
 ## 1.0.0 — say which end you are on
 
 The Players tab used to list Carries and Taggers as two boxes, which was one box
