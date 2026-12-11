@@ -58,7 +58,9 @@ local TABS = {
     { page = "players",   label = "Players" },
     { page = "general",   label = "General" },
     { page = "popups",    label = "Popups" },
-    { page = "nameplate", label = "Nameplate" },
+    -- `requires` names a C flag, as on option rows: no combat log, no badge,
+    -- so on Forever the tab is not there at all.
+    { page = "nameplate", label = "Nameplate", requires = "HAS_CLEU" },
     { page = "ignore",    label = "Ignore" },
     { page = "sounds",    label = "Audio" },
     -- Anchored from the right instead of chained onto the run above, so the
@@ -2935,11 +2937,15 @@ local REFRESH_EVERY = 0.5   -- seconds between staleness checks, window up only
 local function Build()
     frame = UI.CreateWindow("TagTeamViewFrame", WIDTH, HEIGHT, "TagTeam")
 
-    local pages = UI.AddTabs(frame, TABS)
+    local tabs = {}
+    for _, tab in ipairs(TABS) do
+        if not tab.requires or C[tab.requires] then tabs[#tabs + 1] = tab end
+    end
+    local pages = UI.AddTabs(frame, tabs)
     BuildPlayersPage(pages.players)
     BuildOptionsPage(pages.general,   "general")
     BuildOptionsPage(pages.popups,    "popups")
-    BuildOptionsPage(pages.nameplate, "nameplate")
+    if pages.nameplate then BuildOptionsPage(pages.nameplate, "nameplate") end
     BuildOptionsPage(pages.ignore,    "ignore")
     BuildSoundsPage(pages.sounds)
     BuildAboutPage(pages.about)
