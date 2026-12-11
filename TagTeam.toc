@@ -1,4 +1,4 @@
-## Interface: 20505, 11509
+## Interface: 20505, 11509, 16001
 ## Title: TagTeam
 ## Notes: Tracks how much of a mob's health your power-levelling partner has dealt, and marks the nameplate the moment they've earned credit for the kill.
 ## Author: Wallhackjack
