@@ -1891,6 +1891,39 @@ local OPTION_PAGES = {
             },
         },
         {
+            -- Valuable drops, each way. The minimums are gold, priced as the
+            -- higher of AH (less its 5% cut) and vendor - see Drops in the core.
+            title = "Loot",
+            labelW = 202,
+            rows = {
+                { db = "dropShare", label = "Share my valuable drops",
+                  about = "Tell your partner, in their chat, when you loot "
+                       .. "something worth at least the minimum below." },
+                { db = "dropSendMin",
+                  label = "Share Minimum: |cffffffff%.1fg|r",
+                  slider = { min = 0, max = 50, step = 0.5 },
+                  needs = "dropShare", needsReason = "Needs Share my valuable drops.",
+                  about = "Drops worth less than this stay quiet." },
+                { db = "dropShow", label = "Show my partner's drops",
+                  about = "Print your partner's valuable drops, with the item "
+                       .. "link and what it is worth." },
+                { db = "dropShowMin",
+                  label = "Show Minimum: |cffffffff%.1fg|r",
+                  slider = { min = 0, max = 50, step = 0.5 },
+                  needs = "dropShow", needsReason = "Needs Show my partner's drops.",
+                  about = "Their drops worth less than this are not printed." },
+                { db = "dropSource", label = "Price Source:", width = 150,
+                  choices = {
+                      { value = "auto", label = "Auto" },
+                      { value = "tsm", label = "TSM" },
+                      { value = "auctionator", label = "Auctionator" },
+                  },
+                  about = "Where auction prices come from. Auto prefers TSM. "
+                       .. "The higher of the auction price (less 5%) and the "
+                       .. "vendor price is used." },
+            },
+        },
+        {
             -- Last on the tab, because it is the one box that is about a key
             -- rather than about the addon's behaviour: everything above
             -- changes what TagTeam does, this changes how you reach it.
@@ -2637,6 +2670,15 @@ local DISCORD = "wallhackjack"
 -- CHANGELOG.md stays the long form. These are the same releases said in one
 -- line each, because this panel is glanced at in a window rather than read.
 local RELEASES = {
+    { version = "1.1.0", date = "2026-12-11", notes = {
+        "Forever: a pull summary after combat - the big mark, the tagger's share, kills and XP against expected.",
+        "Valuable drops are shared with your partner, priced from TSM or Auctionator against the vendor.",
+        "Forever: the follow key marks your partner without toggling, with a reminder when you leave their party.",
+        "Forever: free-for-all loot, close-button sizes and the auto-leave range error are fixed.",
+        "Auto-leave only leaves groups TagTeam formed.",
+        "Two-part names show as First L.; the Nameplate tab is hidden on Forever.",
+        "Missing addon sounds fall back to Meep Merp.",
+    } },
     { version = "1.0.2", date = "2026-12-11", notes = {
         "Loads on WoW Forever. Damage tracking and badges are off there (no combat log); invites, loot and follow binds work.",
         "No more 'blocked from an action only available to the Blizzard UI' on Forever.",

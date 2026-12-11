@@ -2283,6 +2283,10 @@ local function Burst(kind, label)
     SafeCall(SpawnBurst, b.tex, label or b.label, b.r, b.g, b.b)
 end
 
+-- The pull summary on Forever, filled in below with the damage meter. Declared
+-- here so the XP reporters above that code can call into it.
+local Meter = {}
+
 -- Quest progress relayed by the tagger. Text only, no icon: the burst below it is
 -- the one carrying a texture, and two icons stacked up the screen read as clutter
 -- rather than as two separate notices.
@@ -3452,7 +3456,7 @@ local function ReportOwnKill(amount)
             if db.announce then
                 Print(format("|cff00ff00You|r gained |c%s%d XP|r.", C.HEX_XP, amount))
             end
-            Burst("tagged", format("+%d XP", amount))
+            Meter.Kill(amount)
         end
         return
     end
@@ -4369,6 +4373,274 @@ function Roster.SendToCarries(msg)
     return n
 end
 
+--------------------------------------------------------------------------------
+-- Valuable drops
+--
+-- A loot line of our own worth at least db.dropSendMin gold goes to every live
+-- partner as DROP:<copper>:<count>:<link>, and theirs prints here if it clears
+-- db.dropShowMin. Both minimums are in gold. The value is the sender's, so the
+-- two ends never argue about what a drop was worth.
+--
+-- Priced the way Yield prices loot: the auction price less the AH's 5% cut, or
+-- the vendor price, whichever is higher, times the stack. Auction prices come
+-- from TSM or Auctionator through their public APIs only, each member guarded.
+-- With neither installed it is simply the vendor price.
+--------------------------------------------------------------------------------
+local Drops = {}
+do
+local patterns
+
+-- "You receive loot: %sx%d." and "You receive loot: %s." off the client's own
+-- strings, escaped then reopened the way OwnerPatterns does it. MULTIPLE first,
+-- or the single form's (.+) would swallow the "x3". A locale using positional
+-- specifiers converts to nothing and the feature goes quiet rather than wrong.
+local function Patterns()
+    if patterns then return patterns end
+    patterns = {}
+    for _, s in ipairs({ LOOT_ITEM_SELF_MULTIPLE or "", LOOT_ITEM_SELF or "" }) do
+        if s ~= "" then
+            s = gsub(s, "([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+            s = gsub(s, "%%%%s", "(.+)")
+            s = gsub(s, "%%%%d", "(%%d+)")
+            patterns[#patterns + 1] = "^" .. s .. "$"
+        end
+    end
+    return patterns
+end
+
+local function HasTSM()
+    return TSM_API and type(TSM_API.GetCustomPriceValue) == "function"
+        and type(TSM_API.ToItemString) == "function"
+end
+local function HasAuctionator()
+    return Auctionator and Auctionator.API and Auctionator.API.v1
+        and type(Auctionator.API.v1.GetAuctionPriceByItemLink) == "function"
+end
+
+local function TSMPrice(link)
+    local ok, s = pcall(TSM_API.ToItemString, link)
+    if not ok or not s then return nil end
+    local okP, p = pcall(TSM_API.GetCustomPriceValue, "DBMarket", s)
+    return okP and type(p) == "number" and p > 0 and p or nil
+end
+local function AuctionatorPrice(link)
+    local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemLink, "TagTeam", link)
+    return ok and type(p) == "number" and p > 0 and p or nil
+end
+
+-- db.dropSource: "auto" prefers TSM, like Yield; a named source falls back to
+-- the other when its addon is missing.
+local function AuctionPrice(link)
+    local src = db.dropSource or "auto"
+    local tsm, atr = HasTSM(), HasAuctionator()
+    if src == "auctionator" and atr then return AuctionatorPrice(link) end
+    if tsm then return TSMPrice(link) end
+    if atr then return AuctionatorPrice(link) end
+end
+
+function Drops.Value(link, count)
+    local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local sell = info and select(11, info(link)) or 0
+    local ah = AuctionPrice(link)
+    local unit = max(sell or 0, ah and floor(ah * 0.95) or 0)
+    return unit * (count or 1)
+end
+
+function Drops.OnLoot(msg)
+    if not db.dropShare or not msg then return end
+    local link, count
+    for _, p in ipairs(Patterns()) do
+        link, count = strmatch(msg, p)
+        if link then break end
+    end
+    if not link or not strfind(link, "|Hitem:", 1, true) then return end
+    count = tonumber(count) or 1
+    local value = Drops.Value(link, count)
+    if value < (db.dropSendMin or 0) * 10000 or value <= 0 then return end
+    SendToPartners("DROP:" .. value .. ":" .. count .. ":" .. link)
+end
+
+function Drops.Coins(copper)
+    if GetCoinTextureString then return GetCoinTextureString(copper) end
+    return format("%.2fg", copper / 10000)
+end
+end
+
+--------------------------------------------------------------------------------
+-- The built-in damage meter, read after combat (Forever: no combat log)
+--
+-- Summed for the whole pull once combat ends, when the meter's values stop
+-- being secret, and shown as one pop-up and one chat line. Per enemy is no use:
+-- the "enemy damage taken" view keys enemies by CREATURE ID, not GUID -
+-- the engine merges two of one kind in a pull into one row, and Details on this
+-- client reads the same rows, so it cannot split them either.
+--
+-- Shapes, as Details' parser_nocleu1.lua reads them: session 1 is the current
+-- fight; each source has sourceCreatureID, name, totalAmount; the per-source
+-- call returns combatSpells, one row per spell per attacker, the attacker in
+-- combatSpellDetails.unitName with its amount.
+--------------------------------------------------------------------------------
+-- Meter is declared up with the floats, where the XP reporters can see it.
+-- The mobs in the pull, for a rough expected XP: without a combat log nothing
+-- says which mob a kill was, so the summary prices each kill at the average of
+-- the hostile mobs whose nameplates were in combat. Seen at the pull and as
+-- plates arrive; a mob that joins without a plate showing is missed.
+function Meter.See(unit)
+    if not UnitExists(unit) or UnitIsPlayer(unit) or not UnitCanAttack("player", unit) then return end
+    local guid = UnitGUID(unit)
+    if not guid or not UnitAffectingCombat(unit) then return end
+    local pull = state.pull or { kills = 0, xp = 0 }
+    state.pull = pull
+    pull.seen = pull.seen or {}
+    if pull.seen[guid] then return end
+    CacheMobInfo(unit, guid)
+    local est = EstimateXP(guid)
+    if est and est > 0 then pull.seen[guid] = est end
+end
+
+function Meter.SeeAll()
+    for unit in pairs(state.plates) do SafeCall(Meter.See, unit) end
+end
+
+-- Kills arrive one XP report at a time (ours, or the tagger's over XP:); each is
+-- a small purple line now and a count for the summary at the end of the pull.
+function Meter.Kill(amount)
+    local pull = state.pull or { kills = 0, xp = 0 }
+    state.pull = pull
+    pull.kills, pull.xp = pull.kills + 1, pull.xp + amount
+    if db.fullAlert then
+        SafeCall(SpawnQuestFloat, format("+%d XP", amount), 0.75, 0.37, 1, 14)
+    end
+end
+
+-- The whole pull, once combat ends: every enemy's damage added up, against our
+-- own part of it. The tagger's share is ours in tagger mode, and everything
+-- that was NOT ours in carry mode - which assumes nobody else hit them.
+-- Kills are the XP reports above, so a pull that paid nothing says nothing.
+-- Our own damage this fight: our name and our pet's in the enemy-damage-taken
+-- rows. That much the meter always sees. An UNGROUPED partner's it does not -
+-- tested in game, the total came back as ours alone - so each end sends its own
+-- figure as MDMG and the share is worked out from the two.
+--
+-- In tagger mode "our" figure is the whole PARTY's: a tagger's group shares one
+-- tag, and their meter sees every member. Everything but the carry's rows.
+local function OwnDamage()
+    local DM = C_DamageMeter
+    local kind = Enum and Enum.DamageMeterType and Enum.DamageMeterType.EnemyDamageTaken
+    if not (DM and DM.GetCombatSessionFromType and DM.GetCombatSessionSourceFromType
+        and kind) then return nil end
+    local secret = issecretvalue or function() return false end
+
+    local session = DM.GetCombatSessionFromType(1, kind)
+    local sources = session and session.combatSources or {}
+    local me = UnitName("player")
+    local pet = UnitExists("pet") and UnitName("pet") or nil
+    local party = InTaggerMode()
+    local carries = {}
+    if party then
+        for _, info in ipairs(Roster.LiveCarries()) do
+            carries[NormalizeName(info.name)] = true
+            if info.pet then carries[NormalizeName(info.pet)] = true end
+        end
+    end
+    local mine = 0
+    for i = 1, #sources do
+        local id = sources[i].sourceCreatureID
+        if secret(id) then return nil end
+        if id then
+            local detail = DM.GetCombatSessionSourceFromType(1, kind, nil, id)
+            local rows = detail and detail.combatSpells or {}
+            for j = 1, #rows do
+                local d = rows[j].combatSpellDetails
+                local who, amt = d and d.unitName, d and d.amount
+                if who and amt and not secret(who) and not secret(amt) then
+                    if party then
+                        if not carries[NormalizeName(who)] then mine = mine + amt end
+                    elseif who == me or (pet and who == pet) then
+                        mine = mine + amt
+                    end
+                end
+            end
+        end
+    end
+    return mine
+end
+
+-- The summary itself, once both figures are in or the wait runs out.
+local function Finish(pull)
+    if state.pendingPull ~= pull then return end
+    state.pendingPull = nil
+    if pull.kills == 0 then return end
+
+    local theirs = state.partnerDmg
+    if theirs and GetTime() - theirs.at > C.PULL_PARTNER_FRESH then theirs = nil end
+    theirs = theirs and theirs.n
+
+    -- Expected: kills times the average worth of the mobs seen, with rested in
+    -- it the way a report has it. Chat only.
+    local n, sum = 0, 0
+    for _, est in pairs(pull.seen or {}) do n, sum = n + 1, sum + est end
+    local expected = n > 0 and floor(sum / n * pull.kills * RestedFactor() + 0.5) or nil
+    local versus, xpLine = "", format("|c%s+%d XP|r", C.HEX_XP, pull.xp)
+    if expected and expected > 0 then
+        local ratio = pull.xp / expected
+        local got = format("|c%s%d%%|r", RatioHex(ratio), floor(ratio * 100 + 0.5))
+        versus = format(" of %d (%s)", expected, got)
+        xpLine = xpLine .. " (" .. got .. ")"
+    end
+    local kills = pull.kills == 1 and "1 kill" or (pull.kills .. " kills")
+
+    local mine = pull.mine or 0
+    local tagger, carry
+    if InTaggerMode() then tagger, carry = mine, theirs else tagger, carry = theirs, mine end
+    if not tagger or not carry or tagger + carry <= 0 then
+        -- No figure from the other end: say what we know, judge nothing.
+        if db.announce then
+            Print(format("Pull: %s, |c%s+%d XP|r%s |cff808080(no report)|r",
+                kills, C.HEX_XP, pull.xp, versus))
+        end
+        return
+    end
+
+    local total = tagger + carry
+    local pct = tagger / total * 100
+    if db.announce then
+        Print(format("Pull: %s, tagger |c%s%.1f%%|r of %d damage, |c%s+%d XP|r%s",
+            kills, ShareHex(pct, db.threshold), pct, total, C.HEX_XP, pull.xp, versus))
+    end
+    -- The TBC float: the big mark, then the share, the kill count and the XP.
+    Burst(ShareBand(pct, db.threshold),
+        format("%d%%\n%s\n%s", floor(pct + 0.5), kills, xpLine))
+end
+
+-- Combat over: take our own figure, send it, and wait a moment for theirs.
+-- Their combat can end before ours or after, so a figure that is already in
+-- (and fresh) is used at once, and a late one finishes the summary on arrival.
+C.PULL_PARTNER_WAIT  = 3    -- seconds to wait for the partner's MDMG
+C.PULL_PARTNER_FRESH = 15   -- how old an MDMG may be and still be this pull's
+
+function Meter.Report()
+    local pull = state.pull or { kills = 0, xp = 0 }
+    state.pull = nil
+    pull.mine = OwnDamage()
+    if pull.mine and pull.mine > 0 then SendToPartners("MDMG:" .. pull.mine) end
+    if pull.kills == 0 then return end
+
+    state.pendingPull = pull
+    local theirs = state.partnerDmg
+    if theirs and GetTime() - theirs.at <= C.PULL_PARTNER_FRESH then
+        Finish(pull)
+    else
+        C_Timer.After(C.PULL_PARTNER_WAIT, function() SafeCall(Finish, pull) end)
+    end
+end
+
+-- The other end's figure arrived (OnAddonMessage, partners only).
+function Meter.PartnerDamage(n)
+    state.partnerDmg = { n = n, at = GetTime() }
+    if state.pendingPull then SafeCall(Finish, state.pendingPull) end
+end
+
 -- Whether there is anyone to report to at all. The guard the reporters open
 -- with, and it implies tagger mode: liveCarries is empty in the other one.
 function Roster.HaveCarries()
@@ -5282,7 +5554,7 @@ local function OnAddonMessage(msg, sender)
                     TaggerName(key, who), C.HEX_XP, amount,
                     C.HAS_CLEU and " |cff808080(unpaired)|r" or ""))
             end
-            if not C.HAS_CLEU then Burst("tagged", format("+%d XP", amount)) end
+            if not C.HAS_CLEU then Meter.Kill(amount) end
             return
         end
 
@@ -5339,6 +5611,24 @@ local function OnAddonMessage(msg, sender)
         Cues.Play("qdone")
         -- Cosmetic, so it goes last.
         SafeCall(FloatQuest, key, who, "completed", title, amount)
+
+    elseif cmd == "MDMG" then
+        -- Their own damage for the fight that just ended, for the pull summary.
+        if not IsPartner(who) then return end
+        local n = tonumber(arg)
+        if n and n >= 0 then Meter.PartnerDamage(n) end
+
+    elseif cmd == "DROP" then
+        -- A partner's valuable loot, priced on their end. Gated here on the
+        -- receiving side's own minimum, so each of you decides what reaches
+        -- your own chat frame. Split on 3: an item link is full of colons.
+        if not db.dropShow or not IsPartner(who) then return end
+        local value, count, link = strsplit(":", arg or "", 3)
+        value, count = tonumber(value), tonumber(count) or 1
+        if not value or not link or link == "" then return end
+        if value < (db.dropShowMin or 0) * 10000 then return end
+        Print(format("%s looted %s%s - %s", TaggerName(key, who), link,
+            count > 1 and ("x" .. count) or "", Drops.Coins(value)))
 
     elseif cmd == "QACC" or cmd == "QDROP" then
         -- Their quest log, as it happens. No xp rides on either - they are here so
@@ -5909,6 +6199,7 @@ local function OnNameplateAdded(unit)
     -- Only for mobs we're already tracking: caching level for every plate we ever
     -- see would grow unbounded, since the sweep only walks mobs with damage.
     if state.damage[guid] then CacheMobInfo(unit, guid) end
+    if not C.HAS_CLEU and InCombatLockdown() then SafeCall(Meter.See, unit) end
     UpdatePlate(unit)   -- mob may already have damage banked from outside plate range
 end
 
@@ -6119,6 +6410,7 @@ frame:RegisterEvent("QUEST_REMOVED")
 frame:RegisterEvent("UI_INFO_MESSAGE")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("UNIT_PET")
+frame:RegisterEvent("CHAT_MSG_LOOT")
 
 -- Events that keep running while suspended. Everything else - the combat log,
 -- XP reporting, level sampling, invites, roster and grouped-combat warnings -
@@ -6163,6 +6455,8 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         ReportLevelUp(arg1)
     elseif event == "UNIT_PET" then
         OnPetChanged(arg1)
+    elseif event == "CHAT_MSG_LOOT" then
+        SafeCall(Drops.OnLoot, arg1)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         OnNameplateAdded(arg1)
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
@@ -6175,6 +6469,7 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         RefreshContinent()
     elseif event == "PLAYER_REGEN_DISABLED" then
         WarnGroupedCombat()
+        if not C.HAS_CLEU then Meter.SeeAll() end   -- cosmetic, SafeCall'd inside
     elseif event == "GROUP_ROSTER_UPDATE" then
         local grouped = IsInGroup() or IsInRaid()
         if grouped and not wasGrouped then
@@ -6191,6 +6486,19 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         -- grouped with a tagger and swallowed the reminder on the real leave.
         if not grouped then state.withTagger = nil
         elseif GroupedWithTagger() then state.withTagger = true end
+        -- /run TagTeamDB.groupDebug = true - one line per roster update, to see
+        -- which gate the re-mark reminder is stopping at.
+        if db.groupDebug then
+            SafeCall(function()
+                Print(format("roster: grouped=%s was=%s withTagger=%s left=%s "
+                    .. "taggers=%s party1=%s canMark=%s marker=%s hint=%s key=%s",
+                    tostring(grouped), tostring(wasGrouped), tostring(state.withTagger),
+                    tostring(leftTagger), tostring(HasTaggers()),
+                    tostring(UnitName("party1")), tostring(C.CAN_MARK),
+                    tostring(db.taggerMarker), tostring(db.remarkHint),
+                    tostring(GetBindingKey("CLICK TagTeamFollowButton:LeftButton"))))
+            end)
+        end
         wasGrouped = grouped
         RebuildDynamicTaggers()   -- party membership defines the tagger set
         -- ...and, in tagger mode, the co-taggers the carry has to be told about.
@@ -6216,6 +6524,11 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         end
     elseif event == "PLAYER_REGEN_ENABLED" then
         UpdateMacroButton()   -- secure attributes were locked during the fight
+        -- Forever: the meter is readable once combat ends. A second late, so the
+        -- session has closed and the last kill's XP report is in - see Meter.
+        if not C.HAS_CLEU then
+            C_Timer.After(1, function() SafeCall(Meter.Report) end)
+        end
     elseif event == "PARTY_INVITE_REQUEST" then
         -- Anyone on any of the three lists, and nobody else. It used to be
         -- IsPartner - the live half of the mode only - which meant the invite
@@ -6308,6 +6621,11 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         if db.stealWarning == nil then db.stealWarning = true end
         if db.autoInvite   == nil then db.autoInvite   = true end
         if db.taggerMarker == nil then db.taggerMarker = true end
+        if db.dropShare    == nil then db.dropShare    = true end
+        if db.dropShow     == nil then db.dropShow     = true end
+        if db.dropSendMin  == nil then db.dropSendMin  = 1.5  end
+        if db.dropShowMin  == nil then db.dropShowMin  = 1.5  end
+        if db.dropSource   == nil then db.dropSource   = "auto" end
         if db.remarkHint   == nil then db.remarkHint   = true end
         if db.bindHint     == nil then db.bindHint     = true end
         if db.autoFocus    == nil then db.autoFocus    = C.HAS_FOCUS end

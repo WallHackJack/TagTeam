@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 — Forever, properly
+
+- **New:** a **pull summary** on Forever. A second after combat ends, the big
+  checkmark or X comes back with the tagger's damage share, the kill count and
+  the XP against an expected figure. Each side sends its own damage over the
+  addon link (the tagger's whole party), since an ungrouped partner never shows
+  on your meter. Each kill gets a small purple "+N XP" in the meantime.
+- **New:** **valuable drop sharing**, both ways. Loot worth at least the minimum
+  (1.5g by default) is sent to your partner with its item link and value, priced
+  as the higher of the AH (TSM or Auctionator, less 5%) and the vendor. A new
+  Loot box on the General tab holds both minimums and the price source.
+- **New:** the follow key **marks your partner** on Forever, where addons may
+  not set raid marks - and never toggles the mark off. Leaving their party
+  reminds you which key re-marks them (settings for both reminders).
+- **Fixed:** free-for-all loot on Forever, through its own loot functions.
+- **Fixed:** auto-leave only leaves a group TagTeam formed; one you made with
+  the game's invite stays. No more secret-value error from its range check.
+- **Fixed:** "(unpaired)" is gone from Forever XP lines.
+- **Fixed:** close buttons are back to normal size on Forever.
+- **Changed:** the Nameplate tab is hidden on Forever, which has no badges.
+- **Changed:** two-part names show as "First L." in chat and pop-ups; quest
+  and discovery XP use the kill line's purple.
+- **Changed:** a cue whose sound came from a missing addon (WeakAuras) plays
+  Meep Merp instead of going quiet.
+
 ## 1.0.2 — loads on WoW Forever
 
 - **New:** TagTeam loads on **WoW Forever** (interface 16001). Forever gives
