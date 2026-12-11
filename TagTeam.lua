@@ -2389,6 +2389,11 @@ local function PlayCue(file, id)
         return
     end
 
+    -- A file was asked for and is not on this client - most often a WeakAuras
+    -- sound with WeakAuras gone. Meep Merp ships with us, so it always plays,
+    -- and it beats an id that may be some unrelated noise.
+    if file and PlaySoundFile(C.DEFAULT_MISS_FILE, C.SOUND_CHANNEL) then return end
+
     -- Silent rather than wrong: a made-up id does not fail, it plays some
     -- unrelated noise.
     if id then PlaySound(id, C.SOUND_CHANNEL) end
