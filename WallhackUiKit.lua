@@ -26,6 +26,15 @@ local ADDON_NAME, ns = ...
 local UI = {}
 ns.UI = UI
 
+-- Whether a UIPanelCloseButton wears the classic padded texture file rather
+-- than the modern template's atlas, which the X fills edge to edge (Forever).
+-- Taken from WhoDoesWhat's copy of this file, which fixed it first.
+function UI.CloseButtonIsPadded(btn)
+    local tex = btn:GetNormalTexture()
+    local atlas = tex and tex.GetAtlas and tex:GetAtlas()
+    return atlas == nil or atlas == ""
+end
+
 --------------------------------------------------------------------------------
 -- The numbers
 --------------------------------------------------------------------------------
@@ -181,7 +190,13 @@ function UI.CreateWindow(globalName, width, height, titleText, bare)
     f:SetTitle(titleText)
 
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 1, 1)
+    -- The classic texture's padding holds its X in from the corner; the
+    -- modern atlas has none, so it is set in by hand to land the same.
+    if UI.CloseButtonIsPadded(close) then
+        close:SetPoint("TOPRIGHT", 1, 1)
+    else
+        close:SetPoint("TOPRIGHT", -4, -4)
+    end
     close:SetScript("OnClick", function() f:Hide() end)
     f.closeButton = close
 
@@ -616,16 +631,20 @@ end
 -- The window's round red close button, reused for the small delete and
 -- clear-all controls so they match the title bar's.
 --
--- UIPanelCloseButton's texture is mostly transparent padding around a small X,
--- so the textures are grown past the frame: the visible X then fills the
--- button's footprint without the frame changing size and breaking the columns.
+-- The classic UIPanelCloseButton texture is mostly transparent padding around
+-- a small X, so the textures are grown past the frame: the visible X then
+-- fills the button's footprint without the frame changing size and breaking
+-- the columns. The modern template (WoW Forever's) draws an atlas the X
+-- already fills, so it is left at the frame's size.
 function UI.CreateCloseButton(parent, size, growFactor)
     local s = size or UI.HEADER_BTN_SIZE
     local btn = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
     btn:SetFrameLevel(parent:GetFrameLevel() + 1)
     btn:SetSize(s, s)
-    btn:SetMotionScriptsWhileDisabled(true)
-    local grow = s * (growFactor or 0.3)
+    if btn.SetMotionScriptsWhileDisabled then
+        btn:SetMotionScriptsWhileDisabled(true)
+    end
+    local grow = UI.CloseButtonIsPadded(btn) and s * (growFactor or 0.3) or 0
     for _, tex in ipairs({ btn:GetNormalTexture(), btn:GetPushedTexture(),
         btn:GetHighlightTexture(), btn:GetDisabledTexture() }) do
         if tex then
