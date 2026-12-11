@@ -2389,10 +2389,15 @@ local function PlayCue(file, id)
         return
     end
 
-    -- A file was asked for and is not on this client - most often a WeakAuras
-    -- sound with WeakAuras gone. Meep Merp ships with us, so it always plays,
-    -- and it beats an id that may be some unrelated noise.
-    if file and PlaySoundFile(C.DEFAULT_MISS_FILE, C.SOUND_CHANNEL) then return end
+    -- Another ADDON's file that is not there any more - most often a WeakAuras
+    -- sound with WeakAuras gone. Meep Merp ships with us, so it always plays.
+    -- Only addon paths: a game sound that misses (a quest fanfare on a client
+    -- that moved it) keeps falling through to its own id below, which is the
+    -- same kind of noise rather than ours.
+    if type(file) == "string" and strfind(strlower(file), "^interface[\\/]addons[\\/]")
+        and PlaySoundFile(C.DEFAULT_MISS_FILE, C.SOUND_CHANNEL) then
+        return
+    end
 
     -- Silent rather than wrong: a made-up id does not fail, it plays some
     -- unrelated noise.
