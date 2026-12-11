@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.2 — loads on WoW Forever
+
+- **New:** TagTeam loads on **WoW Forever** (interface 16001). Forever gives
+  addons no combat log, so damage tracking and nameplate badges are off there.
+  Auto invites, auto loot and the follow keybinds work as normal.
+- **Fixed:** no more "TagTeam has been blocked from an action only available to
+  the Blizzard UI" on every Forever login.
+- **Fixed:** the name box takes Forever's two-part names ("Aimbot Scott"), up to
+  25 characters, and both words are capitalised when shown.
+
 ## 1.0.1 — the bundled sounds are withdrawn
 
 1.0.0 shipped eight sound effects from a commercial library under the belief

@@ -286,9 +286,9 @@ local function Ask(role, name, announce)
         width   = PAIR_PROMPT_W,
         label   = "Character name",
         hint    = "Name",
-        -- Twelve is the game's own ceiling on a character name, so a box that
-        -- takes more is a box that takes typos.
-        maxLetters = 12,
+        -- The game's own ceiling on a character name, so a box that takes
+        -- more is a box that takes typos: twelve, or 25 for Forever's two words.
+        maxLetters = ns.C.NAME_MAX,
         text    = name,
         choices = (not role) and ROLES or nil,
         choiceLabel = "They are my",
@@ -2622,6 +2622,11 @@ local DISCORD = "wallhackjack"
 -- CHANGELOG.md stays the long form. These are the same releases said in one
 -- line each, because this panel is glanced at in a window rather than read.
 local RELEASES = {
+    { version = "1.0.2", date = "2026-12-11", notes = {
+        "Loads on WoW Forever. Damage tracking and badges are off there (no combat log); invites, loot and follow binds work.",
+        "No more 'blocked from an action only available to the Blizzard UI' on Forever.",
+        "The name box takes Forever's two-part names, up to 25 characters.",
+    } },
     { version = "1.0.0", date = "2026-09-05", notes = {
         "Your role is a setting: one dropdown says whether you are a Carry or a Tagger, and both rosters are kept forever.",
         "A tick box beside every name IS the connection - ticked is tracked, marked and talked to, unticked is just a name.",

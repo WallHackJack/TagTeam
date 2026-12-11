@@ -331,6 +331,16 @@ C.ABANDON_GRACE = 1
 -- there and the timer fallback carries the load instead.
 local isClassicEra = WOW_PROJECT_ID == WOW_PROJECT_CLASSIC
 C.HAS_FOCUS    = not isClassicEra
+-- WoW Forever (project 18, interface 16001) refuses COMBAT_LOG_EVENT_UNFILTERED
+-- to addons — registering it is what raised "blocked from an action only
+-- available to the Blizzard UI" on every load. Its damage meter is secret in
+-- combat, so there is no damage source: mob tracking is off there, and invites,
+-- loot and follow binds carry on without it. Plater and Details skip it the same way.
+C.IS_FOREVER   = WOW_PROJECT_ID == 18
+C.HAS_CLEU     = not C.IS_FOREVER
+-- Forever names are two words with a space, "Aimbot Scott": twelve letters a
+-- word plus the space, where everywhere else the whole name is twelve.
+C.NAME_MAX     = C.IS_FOREVER and 25 or 12
 
 -- Triangle, diamond, orange circle, in that order. Three slots, so a fourth
 -- tagger has nowhere to go - adding one prompts you to drop an old one. Mob tags
@@ -552,7 +562,8 @@ end
 local function DisplayName(name)
     if not name then return nil end
     local base, realm = strsplit("-", name, 2)
-    base = gsub(strlower(base), "^%l", strupper)
+    -- Each word, so Forever's two-part "aimbot scott" reads as Aimbot Scott.
+    base = gsub(gsub(strlower(base), "^%l", strupper), " %l", strupper)
     return realm and (base .. "-" .. realm) or base
 end
 
@@ -6006,7 +6017,7 @@ end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-frame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+if C.HAS_CLEU then frame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED") end
 frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 frame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 frame:RegisterEvent("PLAYER_TARGET_CHANGED")
