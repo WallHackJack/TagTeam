@@ -1147,7 +1147,8 @@ end
 
 local AFTER = {
     plates  = function() UpdateAllPlates() end,
-    markers = function() ReassignMarkers(); UpdateAllPlates() end,
+    -- The macro too: on Forever the follow key's /tm is how the mark is set.
+    markers = function() ReassignMarkers(); UpdateAllPlates(); UpdateMacroButton() end,
     macro   = function() UpdateMacroButton() end,
     -- Looked up on the namespace rather than localized at the top of the file:
     -- it belongs to the other leaf, MinimapButton.lua, which loads after this
@@ -1865,6 +1866,18 @@ local OPTION_PAGES = {
                   about = "Marks your partner with a " .. C.MARKER_ICON
                        .. " when ungrouped to help you find them.",
                   after = "markers" },
+                -- Forever only: an addon may not mark there, so the follow
+                -- key does it, and these say so when a party breaks up.
+                { db = "remarkHint", label = "Re-mark reminder on disband",
+                  about = "When you leave your partner's party, pop up which "
+                       .. "key re-marks them.",
+                  requires = "IS_FOREVER", needs = "taggerMarker",
+                  needsReason = "Needs Mark taggers while ungrouped." },
+                { db = "bindHint", label = "Bind reminder (once a day)",
+                  about = "If the follow key is not bound, say so once a day "
+                       .. "when you leave your partner's party.",
+                  requires = "IS_FOREVER", needs = "taggerMarker",
+                  needsReason = "Needs Mark taggers while ungrouped." },
                 { db = "autoFocus", label = "Use focus for range detection",
                   about = "Auto-party with your partner when their "
                        .. "Focus-target status is lost. Helps you quickly find "

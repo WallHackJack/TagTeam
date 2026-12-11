@@ -338,6 +338,9 @@ C.HAS_FOCUS    = not isClassicEra
 -- loot and follow binds carry on without it. Plater and Details skip it the same way.
 C.IS_FOREVER   = WOW_PROJECT_ID == 18
 C.HAS_CLEU     = not C.IS_FOREVER
+-- Forever also refuses SetRaidTarget from addon code ("blocked from an
+-- action"). The follow key's macro carries a /tm there instead.
+C.CAN_MARK     = not C.IS_FOREVER
 -- Forever names are two words with a space, "Aimbot Scott": twelve letters a
 -- word plus the space, where everywhere else the whole name is twelve.
 C.NAME_MAX     = C.IS_FOREVER and 25 or 12
@@ -565,6 +568,15 @@ local function DisplayName(name)
     -- Each word, so Forever's two-part "aimbot scott" reads as Aimbot Scott.
     base = gsub(gsub(strlower(base), "^%l", strupper), " %l", strupper)
     return realm and (base .. "-" .. realm) or base
+end
+
+-- Forever's two-part names, shortened for chat and pop-ups: "Aimbot Scott"
+-- reads "Aimbot S.". Display only - matching, macros and invites keep the
+-- whole name. A one-word name comes back as it went in.
+local function ShortName(name)
+    if not name then return nil end
+    local first, initial = strmatch(name, "^(%S+)%s+(%S)")
+    return first and (first .. " " .. initial .. ".") or name
 end
 
 -- You are never on your own lists. Every list here names the OTHER character -
@@ -1188,6 +1200,19 @@ local function BuildFollowMacro()
 
     for i = #targets, 1, -1 do
         lines[#lines + 1] = "/targetexact " .. targets[i]
+        -- Where an addon may not mark (Forever), the key press marks instead:
+        -- it is a hardware event, so /tm runs. [help] for the same reason as
+        -- /focus below - a failed targetexact must not mark the mob we hold.
+        if not C.CAN_MARK and db.taggerMarker then
+            local saved = SavedTaggers()
+            local info = saved and saved[NormalizeName(targets[i])]
+            if info and info.marker then
+                -- /tm toggles a mark that is already there off again, so
+                -- clear first: every press ends with the mark on.
+                lines[#lines + 1] = "/tm [help] 0"
+                lines[#lines + 1] = "/tm [help] " .. info.marker
+            end
+        end
         -- [help] so a failed targetexact can't leave us focusing a mob: the
         -- command simply doesn't run when the current target is hostile.
         if C.HAS_FOCUS and db.followFocus then
@@ -2190,6 +2215,7 @@ local function SpawnBurst(texture, label, r, g, b)
                     -- reconfigure an animation that is playing
 
     f.tex:SetTexture(texture)
+    f.label:SetFont(STANDARD_TEXT_FONT, 20, "THICKOUTLINE")   -- the pool is shared
     -- Re-anchored per spawn, not once at creation: the quest float shares this
     -- pool and centres the same FontString on the frame instead.
     f.label:ClearAllPoints()
@@ -2264,7 +2290,7 @@ local SpawnQuestFloat
 do
 local lastAt, row = 0, 0   -- block-scoped: main-chunk slots are scarce
 
-SpawnQuestFloat = function(text)
+SpawnQuestFloat = function(text, r, g, b, size)
     if not text or text == "" then return end
 
     local f = AcquireMark()
@@ -2273,10 +2299,12 @@ SpawnQuestFloat = function(text)
     f.tex:SetTexture(nil)
     f.label:ClearAllPoints()
     f.label:SetPoint("CENTER", f, "CENTER")
+    f.label:SetFont(STANDARD_TEXT_FONT, size or 20, "THICKOUTLINE")
     f.label:SetText(text)
     -- Pure yellow, deliberately NOT the XP text's gold: the two share a flight
-    -- path, and near-identical colours a line apart read as one notice.
-    f.label:SetTextColor(1, 1, 0)
+    -- path, and near-identical colours a line apart read as one notice. A
+    -- caller may pass its own (Forever's per-kill XP line is purple).
+    f.label:SetTextColor(r or 1, g or 1, b or 0)
     f.label:Show()
 
     -- The row resets once the previous one has cleared, so a steady trickle
@@ -3268,7 +3296,7 @@ end
 -- name reads fine where a guessed one would just be wrong.
 local function TaggerName(key, fallbackName)
     local info = key and db.taggers[key]
-    local name = (info and info.name) or fallbackName or key or "your tagger"
+    local name = ShortName((info and info.name) or fallbackName or key or "your tagger")
 
     local colours = RAID_CLASS_COLORS
     local c = info and info.class and colours and colours[info.class]
@@ -3407,7 +3435,17 @@ end
 -- thing for the same kill; this side simply does not need the message to say it.
 local function ReportOwnKill(amount)
     local kill = ClaimKillForReport(C.SELF_KEY)
-    if not kill then return end
+    if not kill then
+        -- No combat log (Forever): nothing was queued, so there is no share to
+        -- grade. Same bare line and burst the carry draws for this report.
+        if not C.HAS_CLEU then
+            if db.announce then
+                Print(format("|cff00ff00You|r gained |c%s%d XP|r.", C.HEX_XP, amount))
+            end
+            Burst("tagged", format("+%d XP", amount))
+        end
+        return
+    end
 
     PrintKillLine("|cff00ff00You|r", kill, amount)
     FloatKill(kill, amount)
@@ -3531,14 +3569,27 @@ C.LOOT_ATTEMPTS = 6
 local function CheckLootMethod(attempt)
     attempt = attempt or 1
     if not db.autoLoot or not InTagPairGroup() then return end
-    if GetLootMethod and GetLootMethod() == "freeforall" then return end
 
-    if AmGroupLeader() and SetLootMethod then
-        SetLootMethod("freeforall")
+    -- Two APIs: the globals taking "freeforall" (Anniversary), or C_PartyInfo
+    -- taking Enum.LootMethod (Forever, where the globals are nil). Each member
+    -- guarded on its own.
+    local P = C_PartyInfo
+    local FFA = Enum and Enum.LootMethod and Enum.LootMethod.Freeforall
+    local function IsFFA()
+        if GetLootMethod then return GetLootMethod() == "freeforall" end
+        if P and P.GetLootMethod and FFA then return P.GetLootMethod() == FFA end
+    end
+    local SetFFA = (SetLootMethod and function() SetLootMethod("freeforall") end)
+        or (P and P.SetLootMethod and FFA and function() P.SetLootMethod(FFA) end)
+
+    if IsFFA() then return end
+
+    if AmGroupLeader() and SetFFA then
+        SetFFA()
 
         C_Timer.After(1, function()
             if not InTagPairGroup() then return end
-            if GetLootMethod and GetLootMethod() == "freeforall" then
+            if IsFFA() then
                 Print("two-person tag group - loot set to |cffffff00free for all|r.")
             elseif attempt < C.LOOT_ATTEMPTS then
                 CheckLootMethod(attempt + 1)
@@ -3557,6 +3608,7 @@ end
 -- portrait and minimap dot already locate them, so the icon would be noise.
 -- Ungrouped they're just another player in the crowd.
 local function MarkTagger(unit, key)
+    if not C.CAN_MARK then return end   -- the follow macro marks instead
     if InTaggerMode() then return end   -- no marking our own party
     if GroupedWithTagger() then return end
 
@@ -3737,6 +3789,7 @@ local function CheckAutoLeave()
     if Suspended() then return end
     if InTaggerMode() then return end   -- our party IS the tagger group
     if not db.autoLeave or InCombatLockdown() then return end
+    if not state.autoGrouped then return end   -- a group you made by hand stays
     if not GroupedWithTagger() then return end
     if (GetTime() - groupedAt) < C.LEAVE_GRACE then return end
 
@@ -3745,6 +3798,15 @@ local function CheckAutoLeave()
 
     -- checkedRange false means the answer is meaningless, not that they're far.
     local inRange, checked = UnitInRange(unit)
+    -- Forever hands both back as SECRET booleans, which cannot even be compared
+    -- ("attempt to compare ... a secret boolean value"). Fall back to the 28yd
+    -- follow check there, and if that is secret too, do nothing - staying
+    -- grouped is the safe way to be wrong.
+    local secret = issecretvalue
+    if secret and (secret(inRange) or secret(checked)) then
+        inRange, checked = CheckInteractDistance and CheckInteractDistance(unit, 4), true
+        if secret(inRange) or inRange == nil then return end   -- secret first: no compare on one
+    end
     if checked == false or not inRange then return end
 
     Print("tagger back in range - |cff00ff00leaving the party|r so tags count again.")
@@ -3799,6 +3861,10 @@ local function AskForInvite(target, why)
     -- the ticker asking again a second later.
     lastWhisperAt = sentAt
     askedForInvite = true
+    -- TagTeam asked, so the group that follows is transport it may leave -
+    -- the out-of-range ticker and /tag inv alike, even if the invite is
+    -- accepted by hand.
+    state.autoInviteAt = sentAt
 
     if db.comms and linked[key] then
         SendAddon("INV", target)
@@ -5018,7 +5084,7 @@ local function OnAddonMessage(msg, sender)
         -- Already paired: acknowledge, but say so - a silent confirm looks broken.
         if Roster.IsLiveCarry(key) then
             SendAddon("OK", who)
-            Print(format("|cff00ff00TagTeam linked|r with %s (already your carry).", who))
+            Print(format("|cff00ff00TagTeam linked|r with %s (already your carry).", ShortName(who)))
             return
         end
         -- Costs us nothing: they are already on our carry list and we are
@@ -5030,7 +5096,7 @@ local function OnAddonMessage(msg, sender)
             Roster.SetLive("carries", key, true, false)
             SendAddon("OK", who)
             Print(format("|cff00ff00%s|r switched your link back on - "
-                .. "they are your carry again.", who))
+                .. "they are your carry again.", ShortName(who)))
             ns.RefreshView()
             return
         end
@@ -5049,7 +5115,7 @@ local function OnAddonMessage(msg, sender)
         local saved = SavedTaggers()
         if saved and saved[key] then
             SendAddon("OK", who)
-            Print(format("|cff00ff00TagTeam linked|r with %s (already a tagger).", who))
+            Print(format("|cff00ff00TagTeam linked|r with %s (already a tagger).", ShortName(who)))
             return
         end
         -- The mirror of the silent path above. See there.
@@ -5057,7 +5123,7 @@ local function OnAddonMessage(msg, sender)
             Roster.SetLive("taggers", key, true, false)
             SendAddon("OK", who)
             Print(format("|cff00ff00%s|r switched your link back on - "
-                .. "they are one of your taggers again.", who))
+                .. "they are one of your taggers again.", ShortName(who)))
             ns.RefreshView()
             return
         end
@@ -5083,7 +5149,7 @@ local function OnAddonMessage(msg, sender)
         if hit then
             Print(format("|cffff8080%s switched your link off.|r They are still "
                 .. "on your %s list - tick them again to reconnect.",
-                who, wasCarry and "carry" or "tagger"))
+                ShortName(who), wasCarry and "carry" or "tagger"))
             ns.RefreshView()
         end
 
@@ -5147,16 +5213,17 @@ local function OnAddonMessage(msg, sender)
         -- running the addon could make us open a group.
         if not Roster.Knows(key) then return end
         InviteToParty(who)
-        Print(format("|cff00ff00%s|r asked for an invite - sent.", who))
+        state.autoInviteAt = GetTime()   -- ours, so auto-leave may undo it
+        Print(format("|cff00ff00%s|r asked for an invite - sent.", ShortName(who)))
 
     elseif cmd == "OK" then
-        Print(format("|cff00ff00TagTeam linked|r with %s.", who))
+        Print(format("|cff00ff00TagTeam linked|r with %s.", ShortName(who)))
         AnnouncePet(who)
         if ReportRested then ReportRested(true) end
         if ReportGroup  then ReportGroup(true)  end
 
     elseif cmd == "NO" then
-        Print(format("|cffff8080%s|r declined the pairing.", who))
+        Print(format("|cffff8080%s|r declined the pairing.", ShortName(who)))
 
     elseif cmd == "THRESH" then
         -- This rewrites config on our side, so it is partners only - a stranger
@@ -5167,7 +5234,7 @@ local function OnAddonMessage(msg, sender)
         if pct == db.threshold then return end
         ApplyThreshold(pct)
         Print(format("threshold set to |cffffff00%.1f%%|r of max health by |cff00ff00%s|r.",
-            pct, who))
+            pct, ShortName(who)))
 
     elseif cmd == "XP" then
         -- Partners only, and a partner is a LIVE one: a switched-off link must
@@ -5185,7 +5252,7 @@ local function OnAddonMessage(msg, sender)
             if not state.saidMaxLevel then
                 state.saidMaxLevel = true
                 Print(format("|cff00ff00%s|r is tagging, but at |cffffff00max level|r - "
-                    .. "0 XP per kill. Counting tags only from here.", who))
+                    .. "0 XP per kill. Counting tags only from here.", ShortName(who)))
             end
             return
         end
@@ -5196,10 +5263,16 @@ local function OnAddonMessage(msg, sender)
         if not kill then
             -- Killed outside our combat log range, or reported before we ever had
             -- eyes on the mob. Nothing to hold it against, so claim nothing.
+            --
+            -- On a client with no combat log (Forever) NO kill is ever queued, so
+            -- every report lands here. "Unpaired" would be true of all of them and
+            -- so says nothing; the XP itself is still worth a line and a burst.
             if db.announce then
-                Print(format("%s gained |c%s%d XP|r |cff808080(unpaired)|r.",
-                    TaggerName(key, who), C.HEX_XP, amount))
+                Print(format("%s gained |c%s%d XP|r%s.",
+                    TaggerName(key, who), C.HEX_XP, amount,
+                    C.HAS_CLEU and " |cff808080(unpaired)|r" or ""))
             end
+            if not C.HAS_CLEU then Burst("tagged", format("+%d XP", amount)) end
             return
         end
 
@@ -5235,8 +5308,8 @@ local function OnAddonMessage(msg, sender)
         state.offTagXP = state.offTagXP + amount
 
         if cmd == "XPD" then
-            Print(format("|cff00ff00%s|r gained |cffffff00%d|r XP |cff808080(discovery)|r.",
-                who, amount))
+            Print(format("%s gained |c%s%d XP|r |cff808080(discovery)|r.",
+                TaggerName(key, who), C.HEX_XP, amount))
             return
         end
 
@@ -5246,11 +5319,11 @@ local function OnAddonMessage(msg, sender)
         if not db.questComplete then return end
 
         if title and title ~= "" then
-            Print(format("|cff00ff00%s|r gained |cffffff00%d|r XP by completing \"%s\".",
-                who, amount, title))
+            Print(format("%s gained |c%s%d XP|r by completing \"%s\".",
+                TaggerName(key, who), C.HEX_XP, amount, title))
         else
-            Print(format("|cff00ff00%s|r gained |cffffff00%d|r XP by completing a quest.",
-                who, amount))
+            Print(format("%s gained |c%s%d XP|r by completing a quest.",
+                TaggerName(key, who), C.HEX_XP, amount))
         end
         -- Handing one in gets its own fanfare, the counterpart to the accept cue.
         Cues.Play("qdone")
@@ -5271,13 +5344,13 @@ local function OnAddonMessage(msg, sender)
         if not arg or arg == "" then return end
 
         if cmd == "QACC" then
-            Print(format("|cff00ff00%s|r accepted \"%s\".", who, arg))
+            Print(format("|cff00ff00%s|r accepted \"%s\".", ShortName(who), arg))
             Cues.Play("qaccept")
-            SafeCall(FloatQuest, key, who, "accepted", arg)
+            SafeCall(FloatQuest, key, ShortName(who), "accepted", arg)
         else
             -- No cue. Dropping a quest is not an event to celebrate, and the
             -- fanfare on both would make the two indistinguishable by ear.
-            Print(format("|cff00ff00%s|r abandoned \"%s\".", who, arg))
+            Print(format("|cff00ff00%s|r abandoned \"%s\".", ShortName(who), arg))
         end
 
     elseif cmd == "QPROG" then
@@ -5287,7 +5360,7 @@ local function OnAddonMessage(msg, sender)
         if not db.questProgress then return end
         if not IsPartner(who) then return end
         if not arg or arg == "" then return end
-        Print(format("|cff00ff00%s|r - |cffffff00%s|r", who, arg))
+        Print(format("|cff00ff00%s|r - |cffffff00%s|r", ShortName(who), arg))
         -- The chattiest event on the channel, so this cue is the first one
         -- people reach for the switch on - which is why it belongs in the list:
         -- an option nobody can find is not an option.
@@ -5315,10 +5388,10 @@ local function OnAddonMessage(msg, sender)
 
         if pct > 0 then
             Print(format("|cff00ff00%s|r is rested: |cff66ccff%.1f%%|r of a level - "
-                .. "their kills pay |cff66ccffdouble|r, and estimates now say so.", who, pct))
+                .. "their kills pay |cff66ccffdouble|r, and estimates now say so.", ShortName(who), pct))
         else
             Print(format("|cff00ff00%s|r has used up their |cff66ccffrested XP|r - "
-                .. "kills are back to face value.", who))
+                .. "kills are back to face value.", ShortName(who)))
         end
 
     elseif cmd == "LEVEL" then
@@ -6094,7 +6167,20 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         WarnGroupedCombat()
     elseif event == "GROUP_ROSTER_UPDATE" then
         local grouped = IsInGroup() or IsInRaid()
-        if grouped and not wasGrouped then groupedAt = GetTime() end
+        if grouped and not wasGrouped then
+            groupedAt = GetTime()
+            -- Only a group TagTeam itself formed (an INV honoured, an invite
+            -- auto-accepted) is transport it may leave. One you made by hand -
+            -- the game's invite or the row's invite button - is yours to keep.
+            -- /tag inv and the ask button go through AskForInvite, which stamps.
+            state.autoGrouped = (GetTime() - (state.autoInviteAt or -999)) < 60
+        end
+        local leftTagger = wasGrouped and not grouped and state.withTagger
+        -- Latched while grouped: leaving fires a roster update with us still
+        -- "in" a party that has already lost its members, which read as not
+        -- grouped with a tagger and swallowed the reminder on the real leave.
+        if not grouped then state.withTagger = nil
+        elseif GroupedWithTagger() then state.withTagger = true end
         wasGrouped = grouped
         RebuildDynamicTaggers()   -- party membership defines the tagger set
         -- ...and, in tagger mode, the co-taggers the carry has to be told about.
@@ -6102,6 +6188,22 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         if ReportGroup then ReportGroup() end
         -- Delayed: leadership and roster aren't settled the instant this fires.
         C_Timer.After(1, CheckLootMethod)
+        -- Leaving the party wipes the marks, and on a client where an addon may
+        -- not mark (Forever) only the follow key can put them back - so say
+        -- which key. Cosmetic, so last and behind SafeCall.
+        -- Bound: every disband, it is the next thing to press. Unbound: once a
+        -- day, since nagging about a setting every few minutes helps nobody.
+        if leftTagger and not C.CAN_MARK and db.taggerMarker then
+            SafeCall(function()
+                local key = GetBindingKey("CLICK TagTeamFollowButton:LeftButton")
+                if key then
+                    if db.remarkHint then SpawnQuestFloat("Press " .. key .. " to re-mark") end
+                elseif db.bindHint and db.bindHintDay ~= date("%Y-%m-%d") then
+                    db.bindHintDay = date("%Y-%m-%d")
+                    SpawnQuestFloat("Bind TagTeam's follow key to re-mark")
+                end
+            end)
+        end
     elseif event == "PLAYER_REGEN_ENABLED" then
         UpdateMacroButton()   -- secure attributes were locked during the fight
     elseif event == "PARTY_INVITE_REQUEST" then
@@ -6114,6 +6216,7 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         -- narrow it is.
         if db.autoAccept and Roster.Knows(NormalizeName(arg1)) then
             AcceptGroup()
+            state.autoInviteAt = GetTime()   -- ours, so auto-leave may undo it
             StaticPopup_Hide("PARTY_INVITE")
             askedForInvite = false
             Print(format("accepted party invite from |cff00ff00%s|r.", arg1))
@@ -6195,6 +6298,8 @@ frame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         if db.stealWarning == nil then db.stealWarning = true end
         if db.autoInvite   == nil then db.autoInvite   = true end
         if db.taggerMarker == nil then db.taggerMarker = true end
+        if db.remarkHint   == nil then db.remarkHint   = true end
+        if db.bindHint     == nil then db.bindHint     = true end
         if db.autoFocus    == nil then db.autoFocus    = C.HAS_FOCUS end
         -- The follow key's three switches. All on: this is what the macro did
         -- before any of it was settable, minus the two fallbacks it never had.
